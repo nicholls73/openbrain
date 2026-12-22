@@ -17,10 +17,16 @@ const generic = new Set(
     "was we what when where which why will with work works worth would you your yes no ok okay thanks " +
     "check compare explain show give review look need want use using find get see " +
     "elaborate expand clarify continue proceed details detail further sure fine bit little " +
-    "many few number total per by were has had been today yesterday recent recently last"
+    "many few number total per by were has had been today yesterday recent recently last latest " +
+    "yeah yep yup alright absolutely right great perfect cheers thank"
   ).split(" ")
 );
 const metrics = new Set(["cost", "price", "status", "event", "volume", "count", "rate", "time"]);
+const requestVerbs = new Set(
+  "list display return pull fetch retrieve report describe summarize summarise analyze analyse provide print".split(
+    " "
+  )
+);
 
 function normalize(word: string) {
   const lower = word.toLowerCase();
@@ -32,14 +38,18 @@ function words(text: string) {
   return text.match(/[\p{L}\p{N}_]+/gu) ?? [];
 }
 
+function contentWords(text: string) {
+  const terms = words(text.replace(/['’](s|d|ve|re|ll)\b/gi, "")).filter(
+    (word) => !generic.has(word.toLowerCase())
+  );
+  // An imperative at the start of a request isn't the name of a project.
+  if (terms.length > 1 && requestVerbs.has(terms[0].toLowerCase())) terms.shift();
+  return terms;
+}
+
 function singleName(tokens: string[]) {
   const names = new Set(
-    tokens.filter(
-      (word) =>
-        /^[A-Z][a-zA-Z0-9]{2,31}$/.test(word) &&
-        !generic.has(word.toLowerCase()) &&
-        !metrics.has(normalize(word))
-    )
+    tokens.filter((word) => /^[A-Z][a-zA-Z0-9]{2,31}$/.test(word) && !metrics.has(normalize(word)))
   );
   return names.size === 1 ? [...names][0] : undefined;
 }
@@ -49,15 +59,13 @@ export async function codexRecallQuery(
   input: Record<string, unknown>,
   options: OpenBrainOptions
 ): Promise<{ text: string; subject?: string } | undefined> {
-  // Strip continuation phrases before classifying the remaining words, so
-  // they can be surrounded by other wording without treating "Go" as noise.
-  const request = prompt.replace(
-    /\b(go\s+(ahead|on)|keep\s+going|do\s+(it|that|this)|sounds\s+good)\b/gi,
-    " "
-  );
-  const raw = words(request.replace(/['’](s|d|ve|re|ll)\b/gi, ""));
-  const tokens = raw.map(normalize);
-  const terms = tokens.filter((token) => !generic.has(token));
+  // Acknowledgments before a continuation aren't a subject. A new request
+  // after it can still stand alone, e.g. "go ahead and list Atlas events".
+  const request = prompt
+    .split(/\b(?:go\s+(?:ahead|on)|keep\s+going|do\s+(?:it|that|this)|sounds\s+good)\b/i)
+    .at(-1)!;
+  const raw = contentWords(request);
+  const terms = raw.map(normalize);
   const specific = terms.filter((term) => !metrics.has(term));
   if (specific.length) {
     // Scope short metric questions. Longer requests can mention a metric
@@ -68,18 +76,14 @@ export async function codexRecallQuery(
         : undefined;
     return { text: prompt, subject };
   }
-  if (
-    request !== prompt ||
-    (!terms.length &&
-      !tokens.some((token) => ["it", "that", "this", "they", "those", "them"].includes(token)))
-  ) {
+  if (request !== prompt || (!terms.length && !/\b(it|that|this|they|those|them)\b/i.test(prompt))) {
     return;
   }
   const previous = await previousUserMessage(input, options);
   if (!previous) return;
 
   // Reuse one unambiguous name, never the message or assistant/tool output.
-  const prior = words(previous);
+  const prior = contentWords(previous);
   const subject = singleName(prior);
   if (!subject) return;
   const normalized = prior.map(normalize);
