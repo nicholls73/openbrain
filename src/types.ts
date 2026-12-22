@@ -9,8 +9,7 @@ export type MemoryConfidence = "low" | "medium" | "high";
 export type MemorySensitivity = "standard" | "private";
 
 export type BrainStorage =
-  | { type: "local" }
-  | { type: "obsidian"; vaultPath: string; sync?: "headless"; layout?: "root" };
+  { type: "local" } | { type: "obsidian"; vaultPath: string; sync?: "headless"; layout?: "root" };
 
 export interface MemoryMetadata {
   source: string;
