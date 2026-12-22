@@ -13,6 +13,18 @@ afterEach(async () => {
 const session = "01234567-89ab-cdef-0123-456789abcdef";
 const now = new Date("2026-01-02T12:00:00Z");
 
+function userMessage(text: string, thread = session, turn = "previous") {
+  return {
+    type: "event_msg",
+    payload: {
+      type: "item_completed",
+      thread_id: thread,
+      turn_id: turn,
+      item: { type: "UserMessage", content: [{ type: "text", text }] }
+    }
+  };
+}
+
 async function fixture() {
   const home = await mkdtemp(path.join(tmpdir(), "openbrain-recall-"));
   homes.push(home);
@@ -39,7 +51,7 @@ async function fixture() {
   const followUp = (prompt: string) => hook(prompt, context);
   const events = [
     { type: "turn_context", payload: { cwd: home, turn_id: "previous" } },
-    { type: "event_msg", payload: { type: "user_message", message: "How does Atlas count events?" } },
+    userMessage("How does Atlas count events?"),
     { type: "event_msg", payload: { type: "agent_message", message: "Borealis assistant text" } },
     { type: "event_msg", payload: { type: "task_complete", turn_id: "previous" } },
     { type: "event_msg", payload: { type: "task_started", turn_id: "current" } },
@@ -109,23 +121,34 @@ test("generic prompts without a subject skip even perfect matches, short specifi
     "What about that?",
     "and the cost?",
     "what's the volume?",
+    "Can you elaborate?",
+    "Go ahead",
+    "Sure, go ahead please",
+    "Please keep going",
+    "events?",
+    "What about the prices?",
     "ok",
     "??"
   ]) {
     expect(await hook(prompt)).toBeUndefined();
   }
   expect(embed).not.toHaveBeenCalled();
-  for (const prompt of ["Atlas", "Atlas event volume?", "GA4?", "release checklist"]) {
+  for (const prompt of ["Atlas", "Go", "Atlas event volume?", "GA4?", "release checklist"]) {
     expect(await hook(prompt)).toBeDefined();
     expect(embed).toHaveBeenLastCalledWith(prompt);
   }
-  expect(await hook("Atlas event volume?")).not.toContain("Borealis");
+  for (const prompt of ["Atlas event volume?", "Atlas events?", "Atlas rates?", "Atlas statuses?"]) {
+    const result = await hook(prompt);
+    expect(result).toContain("Atlas records");
+    expect(result).not.toContain("Borealis");
+  }
 });
 
 test("only a matching named subject from the last user turn can narrow follow-ups", async () => {
   const { followUp, history, embed } = await fixture();
   await history();
-  for (const prompt of ["Is it useful?", "event volume?"]) {
+  expect(await followUp("Go ahead")).toBeUndefined();
+  for (const prompt of ["Is it useful?", "event volume?", "events?"]) {
     const context = await followUp(prompt);
     expect(context).toContain("Atlas records");
     expect(context).not.toContain("Borealis");
@@ -139,24 +162,18 @@ test("only a matching named subject from the last user turn can narrow follow-up
   expect(embed).toHaveBeenLastCalledWith("Borealis status?");
 });
 
-test("recognizes a single plain-text user item in a paginated Codex rollout", async () => {
-  const { followUp, history, events } = await fixture();
-  const payload = {
-    type: "item_completed",
-    turn_id: "previous",
-    item: {
-      type: "UserMessage",
-      content: [{ type: "text", text: "Atlas event volume?" }]
-    }
-  };
-  await history([events[0], { type: "event_msg", payload }, ...events.slice(2)]);
-  expect(await followUp("is it useful?")).toContain("Atlas records");
-  await history([
-    events[0],
-    { type: "event_msg", payload: { ...payload, turn_id: "wrong" } },
-    ...events.slice(2)
-  ]);
-  expect(await followUp("is it useful?")).toBeUndefined();
+test("a fork cannot borrow a copied parent turn or a message with unverifiable ownership", async () => {
+  const { followUp, history, events, embed } = await fixture();
+  const message = "Atlas event volume?";
+  for (const item of [
+    userMessage(message, "11234567-89ab-cdef-0123-456789abcdef"),
+    userMessage(message, session, "wrong"),
+    { type: "event_msg", payload: { type: "user_message", message } }
+  ]) {
+    await history([events[0], item, ...events.slice(2)]);
+    expect(await followUp("is it useful?")).toBeUndefined();
+  }
+  expect(embed).not.toHaveBeenCalled();
 });
 
 test("skip missing, stale, ambiguous, oversized or interrupted history without searching further back", async () => {
@@ -174,12 +191,7 @@ test("skip missing, stale, ambiguous, oversized or interrupted history without s
     "Atlas ".repeat(100),
     "Atlas\nsecret"
   ]) {
-    await history([
-      ...events,
-      events[0],
-      { type: "event_msg", payload: { type: "user_message", message } },
-      ...events.slice(2)
-    ]);
+    await history([...events, events[0], userMessage(message), ...events.slice(2)]);
     await skip();
   }
   await history([...events, { type: "event_msg", payload: { type: "turn_aborted" } }]);
