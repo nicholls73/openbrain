@@ -122,10 +122,15 @@ test("generic prompts without a subject skip even perfect matches, short specifi
     "and the cost?",
     "what's the volume?",
     "Can you elaborate?",
+    "Can you elaborate a bit?",
+    "Could you expand a little more on that?",
     "Go ahead",
+    "Go ahead with that",
+    "Please go ahead and do it",
     "Sure, go ahead please",
     "Please keep going",
     "events?",
+    "How many events?",
     "What about the prices?",
     "ok",
     "??"
@@ -137,7 +142,15 @@ test("generic prompts without a subject skip even perfect matches, short specifi
     expect(await hook(prompt)).toBeDefined();
     expect(embed).toHaveBeenLastCalledWith(prompt);
   }
-  for (const prompt of ["Atlas event volume?", "Atlas events?", "Atlas rates?", "Atlas statuses?"]) {
+  for (const prompt of [
+    "Atlas event volume?",
+    "Atlas events?",
+    "Atlas rates?",
+    "Atlas statuses?",
+    "How many Atlas events?",
+    "How many atlas events?",
+    "How many events did Atlas record yesterday?"
+  ]) {
     const result = await hook(prompt);
     expect(result).toContain("Atlas records");
     expect(result).not.toContain("Borealis");
@@ -148,6 +161,7 @@ test("only a matching named subject from the last user turn can narrow follow-up
   const { followUp, history, embed } = await fixture();
   await history();
   expect(await followUp("Go ahead")).toBeUndefined();
+  expect(await followUp("Go ahead with that")).toBeUndefined();
   for (const prompt of ["Is it useful?", "event volume?", "events?"]) {
     const context = await followUp(prompt);
     expect(context).toContain("Atlas records");

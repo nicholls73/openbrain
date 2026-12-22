@@ -16,7 +16,8 @@ const generic = new Set(
     "really should so some still tell than that the them then there these they this those to us useful " +
     "was we what when where which why will with work works worth would you your yes no ok okay thanks " +
     "check compare explain show give review look need want use using find get see " +
-    "elaborate expand clarify continue proceed details detail further sure fine"
+    "elaborate expand clarify continue proceed details detail further sure fine bit little " +
+    "many few number total per by were has had been today yesterday recent recently last"
   ).split(" ")
 );
 const metrics = new Set(["cost", "price", "status", "event", "volume", "count", "rate", "time"]);
@@ -31,27 +32,46 @@ function words(text: string) {
   return text.match(/[\p{L}\p{N}_]+/gu) ?? [];
 }
 
+function singleName(tokens: string[]) {
+  const names = new Set(
+    tokens.filter(
+      (word) =>
+        /^[A-Z][a-zA-Z0-9]{2,31}$/.test(word) &&
+        !generic.has(word.toLowerCase()) &&
+        !metrics.has(normalize(word))
+    )
+  );
+  return names.size === 1 ? [...names][0] : undefined;
+}
+
 export async function codexRecallQuery(
   prompt: string,
   input: Record<string, unknown>,
   options: OpenBrainOptions
 ): Promise<{ text: string; subject?: string } | undefined> {
-  const tokens = words(prompt.replace(/['’](s|d|ve|re|ll)\b/gi, "")).map(normalize);
-  const request = tokens.filter(
-    (token) => !["yes", "ok", "okay", "sure", "please", "now", "thanks"].includes(token)
+  // Strip continuation phrases before classifying the remaining words, so
+  // they can be surrounded by other wording without treating "Go" as noise.
+  const request = prompt.replace(
+    /\b(go\s+(ahead|on)|keep\s+going|do\s+(it|that|this)|sounds\s+good)\b/gi,
+    " "
   );
-  if (["go ahead", "keep going", "go on", "do it", "sounds good"].includes(request.join(" "))) return;
+  const raw = words(request.replace(/['’](s|d|ve|re|ll)\b/gi, ""));
+  const tokens = raw.map(normalize);
   const terms = tokens.filter((token) => !generic.has(token));
   const specific = terms.filter((term) => !metrics.has(term));
   if (specific.length) {
-    // A shared metric can score highly for multiple projects. When the
-    // question supplies a single qualifier, keep it in the results too.
-    const subject = specific.length === 1 && terms.length > 1 ? specific[0] : undefined;
+    // Scope short metric questions. Longer requests can mention a metric
+    // incidentally and should retain normal semantic ranking.
+    const subject =
+      terms.length > specific.length && specific.length <= 3
+        ? (singleName(raw) ?? (specific.length === 1 ? specific[0] : undefined))
+        : undefined;
     return { text: prompt, subject };
   }
   if (
-    !terms.length &&
-    !tokens.some((token) => ["it", "that", "this", "they", "those", "them"].includes(token))
+    request !== prompt ||
+    (!terms.length &&
+      !tokens.some((token) => ["it", "that", "this", "they", "those", "them"].includes(token)))
   ) {
     return;
   }
@@ -60,18 +80,10 @@ export async function codexRecallQuery(
 
   // Reuse one unambiguous name, never the message or assistant/tool output.
   const prior = words(previous);
-  const names = new Set(
-    prior.filter(
-      (word) =>
-        /^[A-Z][a-zA-Z0-9]{2,31}$/.test(word) &&
-        !generic.has(word.toLowerCase()) &&
-        !metrics.has(normalize(word))
-    )
-  );
-  if (names.size !== 1) return;
+  const subject = singleName(prior);
+  if (!subject) return;
   const normalized = prior.map(normalize);
   if (terms.length && !terms.some((term) => normalized.includes(term))) return;
-  const [subject] = names;
   return { text: `${subject} ${prompt}`, subject };
 }
 
