@@ -1,6 +1,7 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { BrainUnavailableError } from "./brains.js";
+import { codexRecallQuery } from "./codex-recall.js";
 import { loadConfig } from "./config.js";
 import { omittedResultsNotice, packSearchResults } from "./evidence.js";
 import { getBrainStatus, initOpenBrain } from "./internal.js";
@@ -430,8 +431,12 @@ export async function runUserPromptSubmitHook(
     ) {
       return undefined;
     }
+    const query = await codexRecallQuery(input.prompt, input, options);
+    if (!query) {
+      return undefined;
+    }
     const outcome = await searchMemoriesWithOutcome(
-      input.prompt,
+      query.text,
       {
         ...options,
         cwd: input.cwd,
@@ -441,7 +446,7 @@ export async function runUserPromptSubmitHook(
         limit: 3,
         quiet: true
       },
-      { vectorOnly: true }
+      { vectorOnly: true, codex: { subject: query.subject } }
     );
     if (outcome.embeddingStatus === "disabled") {
       console.error(
@@ -458,8 +463,7 @@ export async function runUserPromptSubmitHook(
         `openbrain: skipped ${outcome.dimensionMismatches} memories with outdated embeddings; run "openbrain index rebuild".`
       );
     }
-    // FTS contributes recall, but only the existing vector-similarity threshold
-    // is strong enough for automatic prompt injection.
+    // Lexical matches alone never qualify for automatic recall.
     const relevant = outcome.results.filter((result) => result.match !== "fts");
     if (!relevant.length) {
       return undefined;

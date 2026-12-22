@@ -145,6 +145,10 @@ After setup, Codex's default hooks run daily maintenance at session start and re
 
 ### Memory Quality
 
+Codex can recall a specific short prompt such as “Atlas event volume?” directly. For a vague follow-up such as “event volume?” or “is it useful?”, the hook looks for one clear name in the previous user message. A metric must also overlap that message. The hook skips recall if the subject is unclear. A memory must mention the recovered name to qualify.
+
+For these follow-ups only, OpenBrain reads at most the last 64 KiB of the local [Codex transcript](https://developers.openai.com/codex/hooks/) when available. It checks for an adjacent completed turn in the same session and workspace, with a single short user message from the last ten minutes. It uses only the name for context, ignores assistant and tool text, and saves no conversation history. Missing or unrecognized context produces no injection.
+
 Search and automatic recall deliver complete memory bodies within an 8,192-byte UTF-8 context budget. This is an exact byte cap, not a token estimate. Each delivery surface counts its rendered text, metadata, separators and omission notices; transport envelopes and CLI diagnostics/update notices are outside the cap. Bodies that do not fit are replaced with an explicit incomplete marker and instructions to fetch the full memory by ID. If metadata alone does not fit, a notice reports omitted results. CLI and MCP search use the same policy as prompt injection; the MCP result array remains in its first text block, with any omitted-result notice in a second block. Explicit full-memory fetches are not capped.
 
 Search can include up to half its result limit as one-step related context, after direct matches. A linked memory must also match the query through full-text search or pass the configured vector similarity threshold; links alone do not make it relevant. Related results identify their source with `relatedFrom`, use the same result and byte budgets, and keep the prompt hook's high-confidence, durable, non-private eligibility rules.
@@ -261,7 +265,8 @@ Example `~/.openbrain/config.json`:
   },
   "agents": {
     "codex": {
-      "enabled": true
+      "enabled": true,
+      "minVectorSimilarity": 0.4
     },
     "claude": {
       "enabled": true
@@ -304,7 +309,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, required checks, and pull-requ
 
 ## Notes
 
-The first semantic search in a session is slower because the local embedding model has to load, and on first use the model downloads into the OpenBrain model cache. Model load has its own budget (`embeddings.loadTimeoutMs`, default 30s) separate from embedding itself (`embeddings.timeoutMs`, default 5s). When embeddings fail or time out, search falls back to SQLite FTS and prints a warning so the degradation is visible. Vector-only results below `retrieval.minVectorSimilarity` (default `0.25`) are omitted. If you change embedding models, re-embed existing memories with `openbrain index rebuild` (even when the models share dimensions, their vector spaces are not comparable) and adjust the threshold if needed.
+New installs use `agents.codex.minVectorSimilarity` (default `0.40`) for automatic recall. Older configs with only `retrieval.minVectorSimilarity` keep that explicit cutoff for both automatic and manual search. Set the Codex value separately to tune automatic recall without changing manual search. Direct and linked memories must both meet the automatic cutoff.
+
+The first semantic search in a session is slower because the local embedding model has to load, and on first use the model downloads into the OpenBrain model cache. Model load has its own budget (`embeddings.loadTimeoutMs`, default 30s) separate from embedding itself (`embeddings.timeoutMs`, default 5s). When embeddings fail or time out, manual search falls back to SQLite FTS and prints a warning so the degradation is visible. Vector-only results below `retrieval.minVectorSimilarity` (default `0.25`) are omitted. If you change embedding models, re-embed existing memories with `openbrain index rebuild` (even when the models share dimensions, their vector spaces are not comparable) and adjust the threshold if needed.
 
 Dreaming is maintenance and review only. It prunes expired episodes, rebuilds the retrieval index from Markdown, and writes an audit log. When there is something to action, it also writes promotion candidate and consolidation review files. Promotion candidates preserve explicit `promoteAs` suggestions and detect groups of at least three unexpired, non-private episodes whose existing embeddings are mutually at least `0.90` cosine-similar. Candidates containing common markers for transient or sensitive details are excluded, and the report includes the evidence, a suggested durable type, and a draft for review. Pairwise comparison is quadratic; maximal-clique discovery can be exponential in pathological overlap, but episode retention and the high threshold keep normal graphs small and sparse. Dreaming does not promote, merge, rewrite, or delete memories automatically.
 

@@ -14,6 +14,7 @@ interface SearchMemoriesOutcome {
 
 interface SearchAdmission {
   vectorOnly?: boolean;
+  codex?: { subject?: string };
 }
 
 export async function searchMemories(query: string, options: SearchMemoriesOptions = {}) {
@@ -32,6 +33,9 @@ export async function searchMemoriesWithOutcome(
     const limit = options.limit ?? config.retrieval.limit;
     const searchLimit = limit * 20;
     const now = options.now?.() ?? new Date();
+    const minSimilarity = admission.codex
+      ? (config.agents.codex.minVectorSimilarity ?? config.retrieval.minVectorSimilarity)
+      : config.retrieval.minVectorSimilarity;
 
     // Reciprocal Rank Fusion combines the FTS and vector result lists by their
     // rank position, not by their raw scores. bm25 ranks and cosine similarity
@@ -70,10 +74,16 @@ export async function searchMemoriesWithOutcome(
       });
     };
 
-    const filterRows = (rows: IndexedMemoryRow[]) =>
-      rows.filter((row) => rowMatchesSearchOptions(row, options, now));
+    const subject = admission.codex?.subject?.toLowerCase();
+    const eligible = (row: IndexedMemoryRow) =>
+      rowMatchesSearchOptions(row, options, now) &&
+      (!subject ||
+        row.body
+          .toLowerCase()
+          .match(/[\p{L}\p{N}_]+/gu)
+          ?.includes(subject));
 
-    const ftsRows = filterRows(ftsSearch(db, toFtsQuery(query), searchLimit));
+    const ftsRows = ftsSearch(db, toFtsQuery(query), searchLimit).filter(eligible);
     remember(ftsRows, "fts");
     fuse(ftsRows.slice(0, limit), "fts");
 
@@ -100,7 +110,7 @@ export async function searchMemoriesWithOutcome(
       // the embedding model quietly disabled semantic search for every existing
       // memory. Skip those rows explicitly and tell the user to re-embed.
       const vectorResults = allRowsWithEmbeddings(db)
-        .filter((row) => rowMatchesSearchOptions(row, options, now))
+        .filter(eligible)
         .map((row) => ({ row, embedding: decodeEmbedding(row.embedding) }))
         .filter((entry): entry is { row: IndexedMemoryRow; embedding: ArrayLike<number> } => {
           if (!entry.embedding) {
@@ -113,7 +123,7 @@ export async function searchMemoriesWithOutcome(
           return true;
         })
         .map(({ row, embedding }) => ({ row, score: cosine(queryEmbedding, embedding) }))
-        .filter((result) => result.score >= config.retrieval.minVectorSimilarity)
+        .filter((result) => result.score >= minSimilarity)
         .sort((left, right) => right.score - left.score);
 
       remember(
