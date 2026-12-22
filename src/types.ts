@@ -51,6 +51,7 @@ export interface OpenBrainConfig {
     codex: {
       enabled: boolean;
       memoryMode: "hook" | "manual";
+      minVectorSimilarity?: number;
     };
     claude: {
       enabled: boolean;

@@ -31,7 +31,8 @@ export const DEFAULT_CONFIG: OpenBrainConfig = {
   agents: {
     codex: {
       enabled: true,
-      memoryMode: "hook"
+      memoryMode: "hook",
+      minVectorSimilarity: 0.4
     },
     claude: {
       enabled: true
@@ -121,6 +122,11 @@ function delay(ms: number) {
 /** Merge persisted values with defaults and reject unsupported configuration. */
 function mergeConfig(raw: Partial<OpenBrainConfig>): OpenBrainConfig {
   const defaults = defaultConfig();
+  // Older configs have one explicit cutoff for all searches. Keep inheriting
+  // it, even across config saves, until a Codex-specific value is set.
+  if (raw.retrieval?.minVectorSimilarity !== undefined) {
+    delete defaults.agents.codex.minVectorSimilarity;
+  }
   const storage = raw.brains?.storage ?? defaults.brains.storage;
   for (const [brain, value] of Object.entries(storage)) {
     if (
