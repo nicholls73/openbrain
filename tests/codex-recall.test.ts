@@ -39,8 +39,8 @@ async function fixture() {
   const options = { home, codexHome, now: () => now, embedder: { embed } };
   const add = (text: string) =>
     addMemory({ type: "workflow", text, metadata: { confidence: "high" } }, options);
-  await add("Atlas records event volume every hour.");
-  await add("Borealis records event volume every day. List of Borealis events.");
+  await add("Atlas records event volume every hour and publishes monthly totals.");
+  await add("Borealis records event volume every day. List of monthly Borealis events.");
   embed.mockClear();
   const hook = async (prompt: string, extra = {}) => {
     const input = { hook_event_name: "UserPromptSubmit", cwd: home, prompt, ...extra };
@@ -154,6 +154,9 @@ test("generic prompts without a subject skip even perfect matches, short specifi
     "List Atlas events",
     "Can you list Atlas events?",
     "Yeah, go ahead and list atlas events",
+    "For Atlas, go ahead and list the monthly events",
+    "For atlas, go ahead and list the monthly events",
+    "List the monthly events for Atlas, go ahead",
     "Show me the latest Atlas events",
     "Atlas rates?",
     "Atlas statuses?",

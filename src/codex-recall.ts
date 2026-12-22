@@ -18,7 +18,8 @@ const generic = new Set(
     "check compare explain show give review look need want use using find get see " +
     "elaborate expand clarify continue proceed details detail further sure fine bit little " +
     "many few number total per by were has had been today yesterday recent recently last latest " +
-    "yeah yep yup alright absolutely right great perfect cheers thank"
+    "hourly daily weekly monthly quarterly yearly annual " +
+    "yeah yep yup alright absolutely right great perfect cheers thank let cool"
   ).split(" ")
 );
 const metrics = new Set(["cost", "price", "status", "event", "volume", "count", "rate", "time"]);
@@ -59,12 +60,10 @@ export async function codexRecallQuery(
   input: Record<string, unknown>,
   options: OpenBrainOptions
 ): Promise<{ text: string; subject?: string } | undefined> {
-  // Acknowledgments before a continuation aren't a subject. A new request
-  // after it can still stand alone, e.g. "go ahead and list Atlas events".
-  const request = prompt
-    .split(/\b(?:go\s+(?:ahead|on)|keep\s+going|do\s+(?:it|that|this)|sounds\s+good)\b/i)
-    .at(-1)!;
-  const raw = contentWords(request);
+  // Keep subjects on either side of a continuation. Each part can have
+  // its own request verb, e.g. "For Atlas, go ahead and list events".
+  const parts = prompt.split(/\b(?:go\s+(?:ahead|on)|keep\s+going|do\s+(?:it|that|this)|sounds\s+good)\b/i);
+  const raw = parts.flatMap(contentWords);
   const terms = raw.map(normalize);
   const specific = terms.filter((term) => !metrics.has(term));
   if (specific.length) {
@@ -76,7 +75,7 @@ export async function codexRecallQuery(
         : undefined;
     return { text: prompt, subject };
   }
-  if (request !== prompt || (!terms.length && !/\b(it|that|this|they|those|them)\b/i.test(prompt))) {
+  if (parts.length > 1 || (!terms.length && !/\b(it|that|this|they|those|them)\b/i.test(prompt))) {
     return;
   }
   const previous = await previousUserMessage(input, options);
